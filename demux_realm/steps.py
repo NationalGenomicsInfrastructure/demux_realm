@@ -715,14 +715,13 @@ def upsert_x_flowcell_pre_demux(ctx: StepContext, scenario: dict) -> StepResult:
     Yggdrasil DataAccess write API.
 
     The document is identified by its `name` field (Mango selector). If no
-    matching document exists it is created; if exactly one exists its whole body
-    is replaced by this payload, keeping only its _id and _rev and the demux
-    results: the per-branch reports under demux_realm_bclconvert_reports and the
-    aggregated illumina and Undetermined fields. This step re-runs whenever any
-    samplesheet changes, while the branches of unchanged lanes are reused and
-    do not upload again, so dropping their reports would lose their results.
-    Re-run lanes overwrite their own reports instead. Other fields, such as
-    post-demux Json_Stats, are not preserved.
+    matching document exists it is created; if one exists, this payload is
+    merged into it: only the fields this step owns (name, RunInfo,
+    RunParameters, samplesheet_csv) are overwritten, and every other field is
+    kept. That includes fields written by other tools, and the demux
+    results of the branches of unchanged lanes, which are reused and do not
+    upload again when this step re-runs after a samplesheet change. Re-run
+    lanes overwrite their own reports instead.
     """
     runfolder_path = Path(scenario["hpc_runfolder_path"])
     runfolder_id = scenario["runfolder_id"]
@@ -759,14 +758,12 @@ def upsert_x_flowcell_pre_demux(ctx: StepContext, scenario: dict) -> StepResult:
     if ctx.data is None:
         raise RuntimeError("StepContext.data (DataAccess) was not injected.")
     client = ctx.data.connection("x_flowcells_db")
-    existing = client.find_one({"name": {"$eq": name}}) or {}
-    kept = {
-        key: value
-        for key, value in existing.items()
-        if key in ("demux_realm_bclconvert_reports", "illumina", "Undetermined")
-    }
+    existing = client.find_one({"name": {"$eq": name}})
+    updated_doc = client.clean_doc(existing) if existing else {}
+    kept = sorted(key for key in updated_doc if key not in payload)
+    updated_doc.update(payload)
     write_result = client.save(
-        {**kept, **payload},
+        updated_doc,
         selector={"name": {"$eq": name}},
         mode="upsert",
     )
@@ -781,7 +778,7 @@ def upsert_x_flowcell_pre_demux(ctx: StepContext, scenario: dict) -> StepResult:
         metrics={
             "x_flowcell_name": name,
             "samplesheet_row_count": len(samplesheet_csv),
-            "kept_fields": sorted(kept),
+            "kept_fields": kept,
             "write_status": write_result.status,
             "doc_id": write_result.doc_id,
         }

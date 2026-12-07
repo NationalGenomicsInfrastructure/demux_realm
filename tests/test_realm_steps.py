@@ -136,6 +136,9 @@ def _make_ctx(tmp_path, *, save_status="created", save_doc_id="couch-id-abc123")
 
     x_flowcells_client = MagicMock()
     x_flowcells_client.find_one.return_value = None
+    x_flowcells_client.clean_doc.side_effect = lambda doc: {
+        k: v for k, v in doc.items() if k not in ("_id", "_rev")
+    }
     x_flowcells_client.save.return_value = write_result
     ctx.data.connection.return_value = x_flowcells_client
     return ctx, x_flowcells_client
@@ -179,7 +182,7 @@ def test_step_payload_has_no_id_or_rev(tmp_path, scenario):
 # ---------------------------------------------------------------------------
 
 
-def test_step_keeps_demux_results_of_the_existing_document(tmp_path, scenario):
+def test_step_merges_into_the_existing_document(tmp_path, scenario):
     ctx, x_client = _make_ctx(tmp_path)
     x_client.find_one.return_value = {
         "_id": "doc-1",
@@ -187,6 +190,7 @@ def test_step_keeps_demux_results_of_the_existing_document(tmp_path, scenario):
         "name": "20260312_ASC2177698-SC3",
         "samplesheet_csv": ["stale"],
         "Json_Stats": {"x": 1},
+        "legacy_field": "keep me",
         "demux_realm_bclconvert_reports": {
             "lane_1": {"settings_0": {"Demultiplex_Stats": [{"Lane": "1"}]}}
         },
@@ -202,13 +206,17 @@ def test_step_keeps_demux_results_of_the_existing_document(tmp_path, scenario):
     }
     assert payload["illumina"] == {"Demultiplex_Stats": {}}
     assert payload["Undetermined"] == {"1": {}}
-    assert "Json_Stats" not in payload
+    assert payload["Json_Stats"] == {"x": 1}
+    assert payload["legacy_field"] == "keep me"
     assert payload["samplesheet_csv"] != ["stale"]
+    assert payload["RunInfo"]["Flowcell"] == "SC2177698-SC3"
     assert "_id" not in payload and "_rev" not in payload
     assert result.metrics["kept_fields"] == [
+        "Json_Stats",
         "Undetermined",
         "demux_realm_bclconvert_reports",
         "illumina",
+        "legacy_field",
     ]
 
 
