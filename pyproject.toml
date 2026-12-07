@@ -9,14 +9,11 @@ authors = [
 readme = "README.md"
 
 requires-python = ">=3.11"
-dependencies = [
-    "pandas",
-    "click",
-]
+dependencies = []
 
 [project.optional-dependencies]
 ygg = [
-    "yggdrasil @ git+https://github.com/NationalGenomicsInfrastructure/Yggdrasil.git@dev",
+    "yggdrasil @ git+https://github.com/NationalGenomicsInfrastructure/Yggdrasil.git@v0.6.0",
 ]
 
 dev = [
