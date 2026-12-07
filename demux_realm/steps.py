@@ -283,7 +283,7 @@ def _link(link: Path, target: Path) -> None:
         link.symlink_to(target)
         logger.info("Symlinked %s to %s", target, link)
     else:
-        logger.warning("Symlink already exists: %s", link)
+        logger.warning("Symlink already exists: %s, leaving in place", link)
 
 
 def _remove_branch_results(
@@ -1055,9 +1055,6 @@ def collect_results(ctx: StepContext, scenario: dict) -> StepResult:
             "demultiplexing_metadata_files": list(scenario["demultiplexing_metadata"]),
         }
     )
-
-
-# TODO: Add a step to aggregate demux stats for lanes with multiple demuxes
 
 
 # bcl-convert's FASTQ file name: <prefix>_S<n>[_L<lane>]_<R|I><n>_001.fastq.gz,
