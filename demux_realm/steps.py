@@ -941,6 +941,7 @@ def _execute_on_slurm(
             cpus=settings.sbatch_cpus,
             time=settings.sbatch_time,
             partition=settings.sbatch_partition,
+            account=settings.sbatch_account,
         ),
         encoding="utf-8",
     )
