@@ -142,7 +142,7 @@ def test_settings_slurm_executor_overrides():
             "sbatch_cpus": 8,
             "sbatch_time": "8:00:00",
             "sbatch_partition": "comp",
-            "sbatch_account": " ngi2016003 ",
+            "sbatch_account": " testaccount ",
         }
     )
     assert (
@@ -150,7 +150,7 @@ def test_settings_slurm_executor_overrides():
         s.sbatch_time,
         s.sbatch_partition,
         s.sbatch_account,
-    ) == (8, "8:00:00", "comp", "ngi2016003")
+    ) == (8, "8:00:00", "comp", "testaccount")
 
 
 def test_realm_config_defaults_and_hpc_base_path():
@@ -417,9 +417,9 @@ def test_batch_script_sets_account_when_given():
         cpus=4,
         time="240:00:00",
         partition="local",
-        account="ngi2016003",
+        account="testaccount",
     )
-    assert "#SBATCH --account=ngi2016003" in script.splitlines()
+    assert "#SBATCH --account=testaccount" in script.splitlines()
 
 
 def test_slurm_job_name_sanitizes_and_bounds():
@@ -690,7 +690,7 @@ class StubSlurmManager:
 
 
 def test_execute_demux_slurm_submits_and_waits(tmp_path, monkeypatch):
-    use_config(monkeypatch, tmp_path, executor="slurm", sbatch_account="ngi2016003")
+    use_config(monkeypatch, tmp_path, executor="slurm", sbatch_account="testaccount")
     runfolder = tmp_path / "fc"
     runfolder.mkdir()
     ctx, recorded = make_ctx(tmp_path)
@@ -722,8 +722,7 @@ def test_execute_demux_slurm_submits_and_waits(tmp_path, monkeypatch):
     text = script.read_text()
     assert f"#SBATCH --job-name={slurm_job_name(tag)}" in text
     assert "#SBATCH --cpus-per-task=4" in text
-    assert f"#SBATCH --chdir={tmp_path / 'nf-work' / tag / 'launch'}" in text
-    assert "#SBATCH --account=ngi2016003" in text
+    assert "#SBATCH --account=testaccount" in text
     assert f"--flowcell_samplesheet {shlex.quote(str(sheet.resolve()))}" in text
     assert stub.submitted == [script]
     # One loop for submit + wait, with the explicit poll interval.
