@@ -45,6 +45,7 @@ _SETTINGS_KEYS = frozenset(
         "sbatch_cpus",
         "sbatch_time",
         "sbatch_partition",
+        "sbatch_account",
     }
 )
 _RUN_OPTION_KEYS = frozenset({"skip_tools"})
@@ -95,6 +96,9 @@ class NextflowSettings:
     sbatch_time: str = "240:00:00"
     #: sbatch --partition for the SLURM executor.
     sbatch_partition: str = "local"
+    #: sbatch --account for the SLURM executor. None omits the directive, so
+    #: SLURM applies the submitting user's default account.
+    sbatch_account: str | None = None
 
 
 @dataclass(frozen=True)
@@ -206,6 +210,7 @@ def settings_from_mapping(raw: Mapping[str, Any] | None = None) -> NextflowSetti
         )
 
     common_config = raw.get("common_config")
+    sbatch_account = raw.get("sbatch_account")
     return NextflowSettings(
         pipeline=_text(raw, "pipeline", "nf-core/demultiplex", label),
         profile=_required_text(raw, "profile", label),
@@ -222,6 +227,11 @@ def settings_from_mapping(raw: Mapping[str, Any] | None = None) -> NextflowSetti
         sbatch_cpus=_positive_int(raw, "sbatch_cpus", 4, label),
         sbatch_time=_text(raw, "sbatch_time", "240:00:00", label),
         sbatch_partition=_text(raw, "sbatch_partition", "local", label),
+        sbatch_account=(
+            None
+            if sbatch_account is None
+            else _text(raw, "sbatch_account", "", label)
+        ),
     )
 
 
@@ -419,6 +429,7 @@ def build_slurm_batch_script(
     cpus: int,
     time: str,
     partition: str,
+    account: str | None = None,
 ) -> str:
     """Wrap a Nextflow argv in a bash batch script for sbatch.
 
@@ -435,6 +446,10 @@ def build_slurm_batch_script(
         f"#SBATCH --cpus-per-task={cpus}",
         f"#SBATCH --time={time}",
         f"#SBATCH --partition={partition}",
+    ]
+    if account is not None:
+        lines.append(f"#SBATCH --account={account}")
+    lines += [
         f"#SBATCH --output={log}",
         f"#SBATCH --error={log}",
         "",

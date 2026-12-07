@@ -103,6 +103,8 @@ def test_settings_overrides_for_hpc():
         {"sbatch_cpus": 0},
         {"sbatch_cpus": "4"},
         {"sbatch_cpus": True},
+        {"sbatch_account": ""},
+        {"sbatch_account": 123},
     ],
 )
 def test_settings_reject_invalid_config(raw):
@@ -128,6 +130,7 @@ def test_settings_slurm_executor_defaults():
     assert s.sbatch_cpus == 4
     assert s.sbatch_time == "240:00:00"
     assert s.sbatch_partition == "local"
+    assert s.sbatch_account is None
 
 
 def test_settings_slurm_executor_overrides():
@@ -138,13 +141,15 @@ def test_settings_slurm_executor_overrides():
             "sbatch_cpus": 8,
             "sbatch_time": "8:00:00",
             "sbatch_partition": "comp",
+            "sbatch_account": " ngi2016003 ",
         }
     )
     assert (
         s.sbatch_cpus,
         s.sbatch_time,
         s.sbatch_partition,
-    ) == (8, "8:00:00", "comp")
+        s.sbatch_account,
+    ) == (8, "8:00:00", "comp", "ngi2016003")
 
 
 def test_realm_config_defaults_and_hpc_base_path():
@@ -382,6 +387,8 @@ def test_batch_script_wraps_command_with_directives():
     assert not any(line.startswith("#SBATCH --mem") for line in lines)
     assert "#SBATCH --time=240:00:00" in lines
     assert "#SBATCH --partition=local" in lines
+    # No account given: SLURM applies the user's default.
+    assert not any(line.startswith("#SBATCH --account") for line in lines)
     # All job output goes to the shared-volume log the step tails.
     assert "#SBATCH --output=/work/plan/logs/run.log" in lines
     assert "#SBATCH --error=/work/plan/logs/run.log" in lines
@@ -390,6 +397,19 @@ def test_batch_script_wraps_command_with_directives():
     assert not any(line.startswith("export ") for line in lines)
     # The argv is shlex-quoted, so a path with a space survives the node shell.
     assert lines[-1] == "nextflow run nf-core/demultiplex --flowcell_path '/a b/c'"
+
+
+def test_batch_script_sets_account_when_given():
+    script = build_slurm_batch_script(
+        ["nextflow", "run", "nf-core/demultiplex"],
+        job_name="dmx-test",
+        log_path=Path("/work/plan/logs/run.log"),
+        cpus=4,
+        time="240:00:00",
+        partition="local",
+        account="ngi2016003",
+    )
+    assert "#SBATCH --account=ngi2016003" in script.splitlines()
 
 
 def test_slurm_job_name_sanitizes_and_bounds():
@@ -614,7 +634,7 @@ class StubSlurmManager:
 
 
 def test_execute_demux_slurm_submits_and_waits(tmp_path, monkeypatch):
-    use_config(monkeypatch, tmp_path, executor="slurm")
+    use_config(monkeypatch, tmp_path, executor="slurm", sbatch_account="ngi2016003")
     runfolder = tmp_path / "fc"
     runfolder.mkdir()
     ctx, recorded = make_ctx(tmp_path)
@@ -643,6 +663,7 @@ def test_execute_demux_slurm_submits_and_waits(tmp_path, monkeypatch):
     text = script.read_text()
     assert f"#SBATCH --job-name={slurm_job_name(tag)}" in text
     assert "#SBATCH --cpus-per-task=4" in text
+    assert "#SBATCH --account=ngi2016003" in text
     assert f"--flowcell_samplesheet {shlex.quote(str(sheet.resolve()))}" in text
     assert stub.submitted == [script]
     # One loop for submit + wait, with the explicit poll interval.
