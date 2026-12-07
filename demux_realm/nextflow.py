@@ -318,6 +318,18 @@ def branch_work_dir(settings: NextflowSettings, tag: str) -> Path:
     return settings.work_base / tag
 
 
+def branch_launch_dir(settings: NextflowSettings, tag: str) -> Path:
+    """Return the branch's Nextflow launch directory (unique per branch).
+
+    Nextflow keeps its session state (.nextflow/: the run history -resume
+    reads, the cache and the session lock) and .nextflow.log in the
+    directory it is launched from. A shared launch directory would let
+    -resume pick another branch's session and make concurrent runs contend
+    for the lock, so each branch is launched in its own directory.
+    """
+    return branch_work_dir(settings, tag) / "launch"
+
+
 def branch_outdir(settings: NextflowSettings, tag: str) -> Path:
     """Return the branch's published-results directory (unique per branch)."""
     return settings.outdir_base / tag
@@ -381,7 +393,9 @@ def build_nextflow_command(
     return cmd
 
 
-def run_nextflow(cmd: list[str], log_path: Path) -> subprocess.CompletedProcess:
+def run_nextflow(
+    cmd: list[str], log_path: Path, *, cwd: Path
+) -> subprocess.CompletedProcess:
     """Run a Nextflow command, streaming its combined output to log_path.
 
     The log is written line-by-line while the run is in progress (so it can
@@ -391,15 +405,24 @@ def run_nextflow(cmd: list[str], log_path: Path) -> subprocess.CompletedProcess:
     Args:
         cmd: The argv from build_nextflow_command.
         log_path: Where to write the combined stdout/stderr (created).
+        cwd: The launch directory (see branch_launch_dir); must exist.
 
     Returns:
         The CompletedProcess (caller inspects returncode/stdout).
     """
-    logger.info("Starting Nextflow run: %s", " ".join(shlex.quote(part) for part in cmd))
+    logger.info(
+        "Starting Nextflow run in %s: %s",
+        cwd,
+        " ".join(shlex.quote(part) for part in cmd),
+    )
     chunks: list[str] = []
     with open(log_path, "w") as log:
         with subprocess.Popen(
-            cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
+            cmd,
+            cwd=cwd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
         ) as proc:
             assert proc.stdout is not None
             for line in proc.stdout:
@@ -426,6 +449,7 @@ def build_slurm_batch_script(
     *,
     job_name: str,
     log_path: Path,
+    launch_dir: Path,
     cpus: int,
     time: str,
     partition: str,
@@ -437,7 +461,8 @@ def build_slurm_batch_script(
     Nextflow (on PATH) and whatever the configured profile needs (e.g. a
     container runtime); the script sets up nothing itself. All job output
     goes to log_path, which must be on storage shared with the submitting
-    step, which tails it for diagnostics.
+    step, which tails it for diagnostics. The job runs in launch_dir
+    (--chdir; see branch_launch_dir), which must exist on shared storage.
     """
     log = str(log_path)
     lines = [
@@ -452,6 +477,7 @@ def build_slurm_batch_script(
     lines += [
         f"#SBATCH --output={log}",
         f"#SBATCH --error={log}",
+        f"#SBATCH --chdir={launch_dir}",
         "",
         shlex.join(cmd),
         "",

@@ -20,6 +20,7 @@ from .nextflow import (
     NextflowSettings,
     branch_outdir,
     branch_run_tag,
+    branch_launch_dir,
     branch_work_dir,
     build_nextflow_command,
     build_slurm_batch_script,
@@ -282,7 +283,7 @@ def _link(link: Path, target: Path) -> None:
         link.symlink_to(target)
         logger.info("Symlinked %s to %s", target, link)
     else:
-        logger.warning("Symlink already exists: %s", link)
+        logger.warning("Symlink already exists: %s, leaving in place", link)
 
 
 def _remove_branch_results(
@@ -874,11 +875,20 @@ def execute_demux(
         run_options=run_options,
     )
     log_path = ctx.workdir / "nextflow_run.log"
+    # Each branch launches in its own directory so its .nextflow/ session
+    # state (resume history, lock) is never shared with another branch.
+    launch_dir = branch_launch_dir(settings, tag)
+    launch_dir.mkdir(parents=True, exist_ok=True)
     if settings.executor == "slurm":
         return _execute_on_slurm(
-            ctx, cmd=cmd, log_path=log_path, settings=settings, tag=tag
+            ctx,
+            cmd=cmd,
+            log_path=log_path,
+            launch_dir=launch_dir,
+            settings=settings,
+            tag=tag,
         )
-    proc = run_nextflow(cmd, log_path)
+    proc = run_nextflow(cmd, log_path, cwd=launch_dir)
     ctx.record_artifact(SimpleArtifactRef("nextflow_log", "logs"), path=log_path)
 
     if proc.returncode != 0:
@@ -896,6 +906,7 @@ def execute_demux(
             "executor": "local",
             "exit_status": proc.returncode,
             "work_dir": str(branch_work_dir(settings, tag)),
+            "launch_dir": str(branch_launch_dir(settings, tag)),
             "outdir": str(branch_outdir(settings, tag)),
         }
     )
@@ -915,6 +926,7 @@ def _execute_on_slurm(
     *,
     cmd: list[str],
     log_path: Path,
+    launch_dir: Path,
     settings: NextflowSettings,
     tag: str,
 ) -> StepResult:
@@ -938,6 +950,7 @@ def _execute_on_slurm(
             cmd,
             job_name=slurm_job_name(tag),
             log_path=log_path,
+            launch_dir=launch_dir,
             cpus=settings.sbatch_cpus,
             time=settings.sbatch_time,
             partition=settings.sbatch_partition,
@@ -987,6 +1000,7 @@ def _execute_on_slurm(
             "final_state": final_state,
             "script": str(script_path),
             "work_dir": str(branch_work_dir(settings, tag)),
+            "launch_dir": str(branch_launch_dir(settings, tag)),
             "outdir": str(branch_outdir(settings, tag)),
         }
     )
@@ -1041,9 +1055,6 @@ def collect_results(ctx: StepContext, scenario: dict) -> StepResult:
             "demultiplexing_metadata_files": list(scenario["demultiplexing_metadata"]),
         }
     )
-
-
-# TODO: Add a step to aggregate demux stats for lanes with multiple demuxes
 
 
 # bcl-convert's FASTQ file name: <prefix>_S<n>[_L<lane>]_<R|I><n>_001.fastq.gz,

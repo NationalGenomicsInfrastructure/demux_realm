@@ -14,6 +14,7 @@ from demux_realm.config import RealmConfig, realm_config_from_mapping
 from demux_realm.nextflow import (
     NextflowRunOptions,
     NextflowSettings,
+    branch_launch_dir,
     branch_outdir,
     branch_run_tag,
     branch_work_dir,
@@ -325,8 +326,12 @@ def test_branch_directories_never_shared():
         branch_run_tag("FC", "2", "0"),
         branch_run_tag("FC", "1", "1"),
     )
-    dirs = {branch_work_dir(s, t) for t in tags} | {branch_outdir(s, t) for t in tags}
-    assert len(dirs) == 6
+    dirs = (
+        {branch_work_dir(s, t) for t in tags}
+        | {branch_outdir(s, t) for t in tags}
+        | {branch_launch_dir(s, t) for t in tags}
+    )
+    assert len(dirs) == 9
 
 
 def test_run_nextflow_streams_output_to_log():
@@ -345,6 +350,7 @@ def test_run_nextflow_streams_output_to_log():
                 "print('line one'); print('line two', file=__import__('sys').stderr)",
             ],
             log_path,
+            cwd=Path(td),
         )
         log_text = log_path.read_text()
     assert proc.returncode == 0
@@ -376,6 +382,7 @@ def test_batch_script_wraps_command_with_directives():
         ["nextflow", "run", "nf-core/demultiplex", "--flowcell_path", "/a b/c"],
         job_name="dmx-test",
         log_path=Path("/work/plan/logs/run.log"),
+        launch_dir=Path("/work/nf/FC/lane_1_settings_0/launch"),
         cpus=4,
         time="240:00:00",
         partition="local",
@@ -392,6 +399,8 @@ def test_batch_script_wraps_command_with_directives():
     # All job output goes to the shared-volume log the step tails.
     assert "#SBATCH --output=/work/plan/logs/run.log" in lines
     assert "#SBATCH --error=/work/plan/logs/run.log" in lines
+    # The job runs in the branch's own launch dir (its .nextflow/ state).
+    assert "#SBATCH --chdir=/work/nf/FC/lane_1_settings_0/launch" in lines
     # The node environment is the deployment's business: no setup here.
     assert "docker" not in script.lower()
     assert not any(line.startswith("export ") for line in lines)
@@ -404,6 +413,7 @@ def test_batch_script_sets_account_when_given():
         ["nextflow", "run", "nf-core/demultiplex"],
         job_name="dmx-test",
         log_path=Path("/work/plan/logs/run.log"),
+        launch_dir=Path("/work/nf/FC/lane_1_settings_0/launch"),
         cpus=4,
         time="240:00:00",
         partition="local",
@@ -506,7 +516,7 @@ def test_execute_demux_launches_nextflow_and_records(tmp_path, monkeypatch):
 
     captured: dict = {}
 
-    def fake_run(cmd, log_path):
+    def fake_run(cmd, log_path, *, cwd):
         captured["cmd"] = cmd
         log_path.write_text("ok\n")
         return subprocess.CompletedProcess(cmd, 0, stdout="ok\n")
@@ -534,6 +544,52 @@ def test_execute_demux_launches_nextflow_and_records(tmp_path, monkeypatch):
     assert "logs" in [ref.folder for ref, _ in recorded]
 
 
+def test_execute_demux_launches_each_branch_in_its_own_dir(tmp_path, monkeypatch):
+    # Nextflow writes .nextflow/ (resume history, session lock) into its
+    # launch directory; two branches must never share it. The real
+    # run_nextflow is used with a stand-in command that does the same.
+    import sys
+
+    use_config(monkeypatch, tmp_path)
+    runfolder = tmp_path / "fc"
+    runfolder.mkdir()
+    sheet = write_sheet(tmp_path)
+    fake_nextflow = [
+        sys.executable,
+        "-c",
+        "import os; os.makedirs('.nextflow'); "
+        "open('.nextflow/history', 'w').write(os.getcwd())",
+    ]
+
+    def run_in_cwd(cmd, log_path, *, cwd):
+        return run_nextflow(fake_nextflow, log_path, cwd=cwd)
+
+    monkeypatch.setattr(steps, "run_nextflow", run_in_cwd)
+
+    histories = []
+    for lane in ("1", "2"):
+        workdir = tmp_path / PLAN_ID / f"lane_{lane}_settings_0__execute_demux"
+        workdir.mkdir(parents=True)
+        ctx = SimpleNamespace(
+            workdir=workdir,
+            scope_dir=tmp_path,
+            plan_id=PLAN_ID,
+            record_artifact=lambda ref, path=None: None,
+        )
+        result = steps.execute_demux.__wrapped__(
+            ctx, scenario=step_scenario(runfolder, lane_id=lane), samplesheet=sheet
+        )
+        launch_dir = Path(result.metrics["launch_dir"])
+        assert launch_dir == tmp_path / "nf-work" / "FC" / f"lane_{lane}_settings_0" / "launch"
+        histories.append(launch_dir / ".nextflow" / "history")
+
+    assert histories[0] != histories[1]
+    for history in histories:
+        assert history.read_text() == str(history.parent.parent)
+    # Nothing landed in the step process's own working directory.
+    assert not (tmp_path / ".nextflow").exists()
+
+
 def test_execute_demux_without_options_skips_nothing(tmp_path, monkeypatch):
     use_config(monkeypatch, tmp_path)
     runfolder = tmp_path / "fc"
@@ -542,7 +598,7 @@ def test_execute_demux_without_options_skips_nothing(tmp_path, monkeypatch):
     sheet = write_sheet(tmp_path)
     captured: dict = {}
 
-    def fake_run(cmd, log_path):
+    def fake_run(cmd, log_path, *, cwd):
         captured["cmd"] = cmd
         log_path.write_text("")
         return subprocess.CompletedProcess(cmd, 0, stdout="")
@@ -563,7 +619,7 @@ def test_execute_demux_nonzero_exit_fails_permanently(tmp_path, monkeypatch):
     ctx, _ = make_ctx(tmp_path)
     sheet = write_sheet(tmp_path)
 
-    def fake_run(cmd, log_path):
+    def fake_run(cmd, log_path, *, cwd):
         log_path.write_text("ERROR: something\n")
         return subprocess.CompletedProcess(cmd, 1, stdout="ERROR: something\n")
 
@@ -655,8 +711,11 @@ def test_execute_demux_slurm_submits_and_waits(tmp_path, monkeypatch):
         "final_state": "COMPLETED",
         "script": str(ctx.workdir / "nextflow_slurm.sh"),
         "work_dir": str(tmp_path / "nf-work" / tag),
+        "launch_dir": str(tmp_path / "nf-work" / tag / "launch"),
         "outdir": str(tmp_path / "nf-results" / tag),
     }
+    # The job is launched in the branch's own (pre-created) launch dir.
+    assert (tmp_path / "nf-work" / tag / "launch").is_dir()
     # The batch script carries the resource directives and the real argv.
     script = ctx.workdir / "nextflow_slurm.sh"
     assert script.exists()
