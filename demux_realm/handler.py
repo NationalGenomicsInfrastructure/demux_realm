@@ -19,7 +19,7 @@ from .recipes import (
     clean_lane_step_id,
     group_by_lane,
 )
-from .utils import group_samplesheet_branches, normalize_flowcell_id
+from .utils import group_samplesheet_branches
 
 logger = logging.getLogger(__name__)
 
@@ -50,7 +50,7 @@ class DemuxHandler(BaseHandler):
         for direct handler triggers or injections, we can parse it from doc.
         """
         fcid = doc.get("flowcell_id", doc.get("_id", "unknown"))
-        return {"kind": "flowcell", "id": normalize_flowcell_id(fcid)}
+        return {"kind": "flowcell", "id": fcid}
 
     def _diagnostic(
         self,
@@ -156,7 +156,7 @@ class DemuxHandler(BaseHandler):
                     )
                 ]
 
-            canonical_fcid = normalize_flowcell_id(demux_doc.get("flowcell_id", ""))
+            canonical_fcid = demux_doc.get("flowcell_id", "")
             if not canonical_fcid:
                 return [
                     self._deferred(
@@ -166,9 +166,7 @@ class DemuxHandler(BaseHandler):
                     )
                 ]
 
-            fc_doc = await fc_db.find_one(
-                {"flowcell_id": {"$in": [canonical_fcid, f"A{canonical_fcid}"]}}
-            )
+            fc_doc = await fc_db.find_one({"flowcell_id": {"$eq": canonical_fcid}})
 
         else:
             # flowcell_status: _id is a UUID hash; flowcell_id is a separate field.
@@ -182,7 +180,7 @@ class DemuxHandler(BaseHandler):
                     )
                 ]
 
-            canonical_fcid = normalize_flowcell_id(fc_doc.get("flowcell_id", ""))
+            canonical_fcid = fc_doc.get("flowcell_id", "")
             if not canonical_fcid:
                 return [
                     self._deferred(
@@ -191,7 +189,7 @@ class DemuxHandler(BaseHandler):
                 ]
 
             demux_doc = await demux_db.find_one(
-                {"flowcell_id": {"$in": [canonical_fcid, f"A{canonical_fcid}"]}}
+                {"flowcell_id": {"$eq": canonical_fcid}}
             )
 
         logger.info(f"Planning demux for {canonical_fcid} triggered by {source_db}")

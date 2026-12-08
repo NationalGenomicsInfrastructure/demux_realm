@@ -4,7 +4,6 @@ from yggdrasil.core.realm import RealmDescriptor
 from yggdrasil.watchers import EventType, WatchSpec
 
 from .handler import DemuxHandler
-from .utils import normalize_flowcell_id
 
 
 def _build_demux_sample_info_scope(raw_event: Any) -> dict[str, str]:
@@ -13,7 +12,7 @@ def _build_demux_sample_info_scope(raw_event: Any) -> dict[str, str]:
     doc = getattr(raw_event, "doc", None) or {}
     fcid = doc.get("flowcell_id", "")
     if fcid:
-        return {"kind": "flowcell", "id": normalize_flowcell_id(fcid)}
+        return {"kind": "flowcell", "id": fcid}
     return {"kind": "flowcell", "id": getattr(raw_event, "id", "")}
 
 
@@ -34,7 +33,7 @@ def _build_flowcell_status_scope(raw_event: Any) -> dict[str, str]:
     # The watcher fetches each document individually, so doc is populated for non-deleted events.
     # raw_event.id (UUID) is a fallback only if the doc fetch somehow returned nothing.
     fcid = doc.get("flowcell_id", "") or getattr(raw_event, "id", "")
-    return {"kind": "flowcell", "id": normalize_flowcell_id(fcid)}
+    return {"kind": "flowcell", "id": fcid}
 
 
 def _build_flowcell_status_payload(raw_event: Any) -> dict[str, Any]:

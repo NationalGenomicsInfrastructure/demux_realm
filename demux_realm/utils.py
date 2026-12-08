@@ -14,7 +14,6 @@ RUN_PARAMETERS_XML = "RunParameters.xml"
 SAMPLESHEETS_DIRNAME = "Samplesheets"
 
 
-
 def samplesheet_link_name(
     canonical_flowcell_id: str, lane_id: str, settings_index: str
 ) -> str:
@@ -224,14 +223,6 @@ def group_samplesheet_branches(
     return branches, []
 
 
-def normalize_flowcell_id(fcid: str) -> str:
-    """Canonical matching of SC... vs ASC..."""
-    fcid = fcid or ""
-    if fcid.startswith("ASC"):
-        return fcid[1:]
-    return fcid
-
-
 def validate_lane_payload(
     lane_payload: Mapping[str, Any], expected_lane: str | None = None
 ) -> None:
@@ -335,7 +326,10 @@ def render_bcl_convert_samplesheet(lane_payload: dict) -> str:
     # inconsistent (e.g. a NoIndex project with the setting still enabled),
     # so coerce the setting to match the data.
     settings = dict(lane_payload["BCLConvert_Settings"])
-    if str(settings.get("CreateFastqForIndexReads", "")).strip().lower() in ("true", "1"):
+    if str(settings.get("CreateFastqForIndexReads", "")).strip().lower() in (
+        "true",
+        "1",
+    ):
         has_index = any(
             str(row.get("index", "")).strip() or str(row.get("index2", "")).strip()
             for row in data_rows
