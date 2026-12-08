@@ -91,7 +91,7 @@ other key is optional. Unknown keys are rejected:
 | `nextflow.executor` | `local` | Run Nextflow as a local subprocess (`local`) or as an sbatch job (`slurm`) |
 | `nextflow.sbatch_cpus` | `4` | sbatch `--cpus-per-task` (`slurm` executor) |
 | `nextflow.sbatch_time` | `240:00:00` | sbatch `--time` (`slurm` executor) |
-| `nextflow.sbatch_partition` | `local` | sbatch `--partition` (`slurm` executor) |
+| `nextflow.sbatch_partition` | required with `slurm` | sbatch `--partition` (`slurm` executor); partition names are site-specific |
 | `nextflow.sbatch_account` | none | sbatch `--account` (`slurm` executor); omitted means the user's default account |
 
 Options that differ between samplesheets come from the `demux_sample_info`

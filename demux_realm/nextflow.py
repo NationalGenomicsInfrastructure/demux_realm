@@ -94,8 +94,9 @@ class NextflowSettings:
     sbatch_cpus: int = 4
     #: sbatch --time for the SLURM executor.
     sbatch_time: str = "240:00:00"
-    #: sbatch --partition for the SLURM executor.
-    sbatch_partition: str = "local"
+    #: sbatch --partition for the SLURM executor. Required with that
+    #: executor (partition names are site-specific); None otherwise.
+    sbatch_partition: str | None = None
     #: sbatch --account for the SLURM executor. None omits the directive, so
     #: SLURM applies the submitting user's default account.
     sbatch_account: str | None = None
@@ -187,7 +188,8 @@ def settings_from_mapping(raw: Mapping[str, Any] | None = None) -> NextflowSetti
     """Build NextflowSettings from the ``nextflow`` object of the realm config.
 
     ``profile``, ``work_base`` and ``outdir_base`` are required: they depend
-    on the deployment. Every other key is optional.
+    on the deployment. ``sbatch_partition`` is required too when
+    ``executor`` is ``slurm``. Every other key is optional.
 
     Args:
         raw: The config's ``nextflow`` object, or None for all defaults.
@@ -211,6 +213,11 @@ def settings_from_mapping(raw: Mapping[str, Any] | None = None) -> NextflowSetti
 
     common_config = raw.get("common_config")
     sbatch_account = raw.get("sbatch_account")
+    sbatch_partition = raw.get("sbatch_partition")
+    if executor == "slurm" and sbatch_partition is None:
+        raise ValueError(
+            f"{label}.sbatch_partition is required when {label}.executor is 'slurm'."
+        )
     return NextflowSettings(
         pipeline=_text(raw, "pipeline", "nf-core/demultiplex", label),
         profile=_required_text(raw, "profile", label),
@@ -226,7 +233,11 @@ def settings_from_mapping(raw: Mapping[str, Any] | None = None) -> NextflowSetti
         executor=executor,
         sbatch_cpus=_positive_int(raw, "sbatch_cpus", 4, label),
         sbatch_time=_text(raw, "sbatch_time", "240:00:00", label),
-        sbatch_partition=_text(raw, "sbatch_partition", "local", label),
+        sbatch_partition=(
+            None
+            if sbatch_partition is None
+            else _text(raw, "sbatch_partition", "", label)
+        ),
         sbatch_account=(
             None
             if sbatch_account is None

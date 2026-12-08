@@ -126,12 +126,33 @@ def test_settings_reject_non_object():
 
 
 def test_settings_slurm_executor_defaults():
-    s = settings_from_mapping({**REQUIRED_NEXTFLOW, "executor": "slurm"})
+    s = settings_from_mapping(
+        {**REQUIRED_NEXTFLOW, "executor": "slurm", "sbatch_partition": "comp"}
+    )
     assert s.executor == "slurm"
     assert s.sbatch_cpus == 4
     assert s.sbatch_time == "240:00:00"
-    assert s.sbatch_partition == "local"
+    assert s.sbatch_partition == "comp"
     assert s.sbatch_account is None
+
+
+def test_settings_slurm_executor_requires_partition():
+    with pytest.raises(ValueError, match="sbatch_partition is required"):
+        settings_from_mapping({**REQUIRED_NEXTFLOW, "executor": "slurm"})
+
+
+@pytest.mark.parametrize("partition", ["", "  ", 123])
+def test_settings_rejects_bad_partition(partition):
+    with pytest.raises(ValueError):
+        settings_from_mapping(
+            {**REQUIRED_NEXTFLOW, "executor": "slurm", "sbatch_partition": partition}
+        )
+
+
+def test_settings_local_executor_needs_no_partition():
+    s = settings_from_mapping(REQUIRED_NEXTFLOW)
+    assert s.executor == "local"
+    assert s.sbatch_partition is None
 
 
 def test_settings_slurm_executor_overrides():
@@ -690,7 +711,13 @@ class StubSlurmManager:
 
 
 def test_execute_demux_slurm_submits_and_waits(tmp_path, monkeypatch):
-    use_config(monkeypatch, tmp_path, executor="slurm", sbatch_account="testaccount")
+    use_config(
+        monkeypatch,
+        tmp_path,
+        executor="slurm",
+        sbatch_partition="local",
+        sbatch_account="testaccount",
+    )
     runfolder = tmp_path / "fc"
     runfolder.mkdir()
     ctx, recorded = make_ctx(tmp_path)
@@ -732,7 +759,7 @@ def test_execute_demux_slurm_submits_and_waits(tmp_path, monkeypatch):
 
 
 def test_execute_demux_slurm_failed_state_fails_permanently(tmp_path, monkeypatch):
-    use_config(monkeypatch, tmp_path, executor="slurm")
+    use_config(monkeypatch, tmp_path, executor="slurm", sbatch_partition="local")
     runfolder = tmp_path / "fc"
     runfolder.mkdir()
     ctx, _ = make_ctx(tmp_path)
@@ -754,7 +781,7 @@ def test_execute_demux_slurm_failed_state_fails_permanently(tmp_path, monkeypatc
 def test_execute_demux_slurm_submission_failure_fails_permanently(
     tmp_path, monkeypatch
 ):
-    use_config(monkeypatch, tmp_path, executor="slurm")
+    use_config(monkeypatch, tmp_path, executor="slurm", sbatch_partition="local")
     runfolder = tmp_path / "fc"
     runfolder.mkdir()
     ctx, _ = make_ctx(tmp_path)
