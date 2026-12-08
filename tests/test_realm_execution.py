@@ -641,7 +641,7 @@ def test_runfolder_xml_change_reruns_only_the_metadata_update(ws, x_flowcells):
     ]
     assert first_kwargs == {
         "selector": {"name": {"$eq": "20260312_ASC2177698-SC3"}},
-        "mode": "upsert",
+        "mode": "create",
     }
     assert first_doc["RunInfo"]["Flowcell"] == FCID
     assert [row["Sample_ID"] for row in first_doc["samplesheet_csv"]] == ["L1S0_1"]

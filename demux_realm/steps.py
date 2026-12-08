@@ -711,11 +711,13 @@ def _save_x_flowcell(client, doc: dict, existing: dict | None, name: str):
     Updating by _id makes the write's own pre-fetch of _rev a primary-key GET
     instead of a second Mango query. Without an existing document there is no
     _id yet, so the doc is created via the name selector, which lets CouchDB
-    assign the _id and still catches a document created in the meantime.
+    assign the _id. mode="create" makes the write fail if a document with this
+    name appeared since `existing` was read, rather than overwrite it with a
+    doc built without its fields; the step's retry then merges into it.
     """
     if existing is not None:
         return client.save(doc, doc_id=existing["_id"], mode="update")
-    return client.save(doc, selector={"name": {"$eq": name}}, mode="upsert")
+    return client.save(doc, selector={"name": {"$eq": name}}, mode="create")
 
 
 @step

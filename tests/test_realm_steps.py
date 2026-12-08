@@ -160,13 +160,13 @@ def test_step_calls_connection_with_correct_db(tmp_path, scenario):
     ctx.data.connection.assert_called_once_with("x_flowcells_db")
 
 
-def test_step_save_uses_selector_and_upsert_mode(tmp_path, scenario):
+def test_step_creates_missing_document_by_selector(tmp_path, scenario):
     ctx, x_client = _make_ctx(tmp_path)
     _step(ctx, scenario)
     x_client.save.assert_called_once()
     kwargs = x_client.save.call_args.kwargs
     assert kwargs["selector"] == {"name": {"$eq": "20260312_ASC2177698-SC3"}}
-    assert kwargs["mode"] == "upsert"
+    assert kwargs["mode"] == "create"
 
 
 def test_step_updates_existing_document_by_its_id(tmp_path, scenario):
