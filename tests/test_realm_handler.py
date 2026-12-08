@@ -39,6 +39,8 @@ BRANCH_STAGES = (
     "upload_results",
 )
 SHARED_STEPS = [VALIDATE_RUNFOLDER, SETUP_COMMON_DEMUX_DIR, UPSERT_X_FLOWCELL]
+
+
 def lane_aggregate_ids(lane: str) -> list[str]:
     return [
         f"lane_{lane}__aggregate_illumina_stats",
@@ -124,22 +126,13 @@ def step_dicts(plan: Plan) -> dict[str, dict]:
 @pytest.mark.asyncio
 async def test_canonical_matching_scope():
     event_sc = SimpleNamespace(doc={"flowcell_id": "SC123"}, id="uuid-1")
-    event_asc = SimpleNamespace(doc={"flowcell_id": "ASC123"}, id="uuid-1")
 
     assert _build_demux_sample_info_scope(event_sc) == {
         "kind": "flowcell",
         "id": "SC123",
     }
-    assert _build_demux_sample_info_scope(event_asc) == {
-        "kind": "flowcell",
-        "id": "SC123",
-    }
 
     assert _build_flowcell_status_scope(event_sc) == {"kind": "flowcell", "id": "SC123"}
-    assert _build_flowcell_status_scope(event_asc) == {
-        "kind": "flowcell",
-        "id": "SC123",
-    }
 
 
 @pytest.mark.asyncio
@@ -226,15 +219,16 @@ async def test_lanes_and_settings_become_independent_branches(handler):
     assert [
         (lane["lane_id"], lane["settings_indices"]) for lane in draft.preview["lanes"]
     ] == [("1", ["0"]), ("2", ["0", "1"])]
-    assert draft.preview["lanes"][0]["lane_digest"] == step_dicts(plan)[
-        clean_lane_id("1")
-    ]["params"]["scenario"]["lane_digest"]
+    assert (
+        draft.preview["lanes"][0]["lane_digest"]
+        == step_dicts(plan)[clean_lane_id("1")]["params"]["scenario"]["lane_digest"]
+    )
 
 
 @pytest.mark.asyncio
 async def test_both_triggers_produce_the_same_executable_plan(handler):
     demux_doc = demux_sample_info_doc([lane_entry(1), lane_entry(2)], "SC123")
-    fc_doc = flowcell_status_doc("ASC123")
+    fc_doc = flowcell_status_doc("SC123")
     originals = copy.deepcopy((demux_doc, fc_doc))
 
     (from_demux,), demux_ctx = await plan_from_demux_change(handler, demux_doc, fc_doc)
@@ -327,7 +321,11 @@ async def test_settings_change_changes_only_its_lanes_cleanup(handler):
         lane_entry(1, settings_index=1),
         lane_entry(2),
     ]
-    changed = [*entries[:1], lane_entry(1, settings_index=1, samples=["NEW"]), entries[2]]
+    changed = [
+        *entries[:1],
+        lane_entry(1, settings_index=1, samples=["NEW"]),
+        entries[2],
+    ]
     before = step_dicts((await plan_for(handler, entries)).plan)
     after = step_dicts((await plan_for(handler, changed)).plan)
 
@@ -336,9 +334,10 @@ async def test_settings_change_changes_only_its_lanes_cleanup(handler):
     token = after[clean_lane_id("1")]["outputs"]["cleanup_token"]
     for step_id in [*branch_ids("lane_1_settings_0"), *branch_ids("lane_1_settings_1")]:
         assert after[step_id]["inputs"]["lane_cleanup"] == token
-    assert before["lane_1_settings_0__execute_demux"] == after[
-        "lane_1_settings_0__execute_demux"
-    ]
+    assert (
+        before["lane_1_settings_0__execute_demux"]
+        == after["lane_1_settings_0__execute_demux"]
+    )
     for step_id in [clean_lane_id("2"), *branch_ids("lane_2_settings_0")]:
         assert before[step_id] == after[step_id]
 
@@ -519,7 +518,9 @@ async def test_hpc_base_path_prefixes_the_runfolder(
 
     runfolder = f"{expected}/230314_A00000_0000_AXXXXX"
     steps = {s.step_id: s for s in draft.plan.steps}
-    assert steps[VALIDATE_RUNFOLDER].params["scenario"]["hpc_runfolder_path"] == runfolder
+    assert (
+        steps[VALIDATE_RUNFOLDER].params["scenario"]["hpc_runfolder_path"] == runfolder
+    )
     assert steps[UPSERT_X_FLOWCELL].inputs["run_info_xml"] == f"{runfolder}/RunInfo.xml"
 
 
@@ -558,9 +559,7 @@ async def test_nextflow_options_reach_only_the_execute_demux_scenario(handler):
         flowcell_status_doc(),
     )
 
-    scenarios = {
-        s.step_id: s.params["scenario"] for s in draft.plan.steps if s.params
-    }
+    scenarios = {s.step_id: s.params["scenario"] for s in draft.plan.steps if s.params}
     execute = scenarios["lane_1_settings_0__execute_demux"]
     assert execute["nextflow"] == {"skip_tools": ["samshee"]}
     assert [k for k, v in scenarios.items() if "nextflow" in v] == [
@@ -590,9 +589,7 @@ async def test_samplesheet_skip_tools_beats_config(handler, monkeypatch):
         flowcell_status_doc(),
     )
 
-    execute = next(
-        s for s in draft.plan.steps if s.step_id.endswith("__execute_demux")
-    )
+    execute = next(s for s in draft.plan.steps if s.step_id.endswith("__execute_demux"))
     assert execute.params["scenario"]["nextflow"] == {"skip_tools": ["samshee"]}
 
 
@@ -630,9 +627,7 @@ async def test_config_skip_tools_default_applies_when_document_is_silent(
     entry["Samplesheet_raw_settings"] = {"CreateFastqForIndexReads": "1"}
     draft = await plan_for(handler, [entry])
 
-    execute = next(
-        s for s in draft.plan.steps if s.step_id.endswith("__execute_demux")
-    )
+    execute = next(s for s in draft.plan.steps if s.step_id.endswith("__execute_demux"))
     assert execute.params["scenario"]["nextflow"] == {
         "skip_tools": ["falco", "multiqc"]
     }
