@@ -216,7 +216,10 @@ class StoredXFlowcells:
         return {k: v for k, v in doc.items() if k not in ("_id", "_rev")}
 
     def save(self, doc: dict, **kwargs) -> SimpleNamespace:
-        self.doc = copy.deepcopy(doc)
+        assert "_id" not in doc and "_rev" not in doc
+        if "doc_id" in kwargs:
+            assert self.doc is not None and kwargs["doc_id"] == self.doc["_id"]
+        self.doc = {"_id": "xfc-1", "_rev": "n-x", **copy.deepcopy(doc)}
         return SimpleNamespace(status="updated", doc_id="xfc-1")
 
 

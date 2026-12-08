@@ -169,6 +169,17 @@ def test_step_save_uses_selector_and_upsert_mode(tmp_path, scenario):
     assert kwargs["mode"] == "upsert"
 
 
+def test_step_updates_existing_document_by_its_id(tmp_path, scenario):
+    ctx, x_client = _make_ctx(tmp_path)
+    x_client.find_one.return_value = {
+        "_id": "doc-1",
+        "_rev": "3-x",
+        "name": "20260312_ASC2177698-SC3",
+    }
+    _step(ctx, scenario)
+    assert x_client.save.call_args.kwargs == {"doc_id": "doc-1", "mode": "update"}
+
+
 def test_step_payload_has_no_id_or_rev(tmp_path, scenario):
     ctx, x_client = _make_ctx(tmp_path)
     _step(ctx, scenario)
@@ -961,7 +972,8 @@ class StoredXFlowcells:
     """
 
     def __init__(self, doc=None):
-        self.doc = copy.deepcopy(doc)
+        self.doc = None if doc is None else {"_id": "doc-1", "_rev": "1-x", **doc}
+        self.doc = copy.deepcopy(self.doc)
 
     def find_one(self, selector):
         return copy.deepcopy(self.doc)
@@ -971,6 +983,9 @@ class StoredXFlowcells:
 
     def save(self, doc, **kwargs):
         assert "_id" not in doc and "_rev" not in doc
+        if "doc_id" in kwargs:
+            assert self.doc is not None and kwargs["doc_id"] == self.doc["_id"]
+            assert kwargs["mode"] == "update"
         self.doc = {"_id": "doc-1", "_rev": "n-x", **copy.deepcopy(doc)}
         return SimpleNamespace(status="updated", doc_id="doc-1")
 

@@ -705,6 +705,19 @@ def prune_stale_lanes(ctx: StepContext, scenario: dict) -> StepResult:
     return StepResult(metrics=metrics)
 
 
+def _save_x_flowcell(client, doc: dict, existing: dict | None, name: str):
+    """Write doc to x_flowcells, updating `existing` by its _id if there is one.
+
+    Updating by _id makes the write's own pre-fetch of _rev a primary-key GET
+    instead of a second Mango query. Without an existing document there is no
+    _id yet, so the doc is created via the name selector, which lets CouchDB
+    assign the _id and still catches a document created in the meantime.
+    """
+    if existing is not None:
+        return client.save(doc, doc_id=existing["_id"], mode="update")
+    return client.save(doc, selector={"name": {"$eq": name}}, mode="upsert")
+
+
 @step
 def upsert_x_flowcell_pre_demux(ctx: StepContext, scenario: dict) -> StepResult:
     """Builds the pre-demux x_flowcells document and persists it to CouchDB.
@@ -762,11 +775,7 @@ def upsert_x_flowcell_pre_demux(ctx: StepContext, scenario: dict) -> StepResult:
     updated_doc = client.clean_doc(existing) if existing else {}
     kept = sorted(key for key in updated_doc if key not in payload)
     updated_doc.update(payload)
-    write_result = client.save(
-        updated_doc,
-        selector={"name": {"$eq": name}},
-        mode="upsert",
-    )
+    write_result = _save_x_flowcell(client, updated_doc, existing, name)
 
     logger.info(
         "x_flowcell document '%s' %s (doc_id=%s)",
@@ -1204,20 +1213,16 @@ def upload_results(ctx: StepContext, scenario: dict) -> StepResult:
         )
 
     client = ctx.data.connection("x_flowcells_db")
-    existing = client.find_one({"name": {"$eq": name}}) or {"name": name}
+    existing = client.find_one({"name": {"$eq": name}})
 
     lane_id, settings_index = scenario["lane_id"], scenario["settings_index"]
     branch_entry = f"lane_{lane_id}/settings_{settings_index}"
-    updated_doc = client.clean_doc(existing)
+    updated_doc = client.clean_doc(existing) if existing else {"name": name}
     updated_doc["demux_realm_bclconvert_reports"] = _with_branch_report(
         updated_doc, lane_id, settings_index, metadata
     )
 
-    write_result = client.save(
-        updated_doc,
-        selector={"name": {"$eq": name}},
-        mode="upsert",
-    )
+    write_result = _save_x_flowcell(client, updated_doc, existing, name)
     logger.info(
         "Updated x_flowcell document '%s' %s (doc_id=%s)",
         name,
@@ -1280,11 +1285,7 @@ def aggregate_illumina_stats(ctx: StepContext, scenario: dict) -> StepResult:
     illumina = _build_illumina_stats(demux_stats_rows, quality_rows, sample_project)
     updated_doc["illumina"] = illumina
 
-    write_result = client.save(
-        updated_doc,
-        selector={"name": {"$eq": name}},
-        mode="upsert",
-    )
+    write_result = _save_x_flowcell(client, updated_doc, existing, name)
     logger.info(
         "Updated x_flowcell document '%s' illumina stats %s (doc_id=%s)",
         name,
@@ -1343,11 +1344,7 @@ def aggregate_undetermined_stats(ctx: StepContext, scenario: dict) -> StepResult
     undetermined.update(shared_lane_undetermined)
     updated_doc["Undetermined"] = undetermined
 
-    write_result = client.save(
-        updated_doc,
-        selector={"name": {"$eq": name}},
-        mode="upsert",
-    )
+    write_result = _save_x_flowcell(client, updated_doc, existing, name)
     logger.info(
         "Updated x_flowcell document '%s' Undetermined stats %s (doc_id=%s)",
         name,
