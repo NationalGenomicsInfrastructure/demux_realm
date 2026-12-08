@@ -664,20 +664,33 @@ def test_execute_demux_invalid_options_fail_permanently(tmp_path, monkeypatch):
         )
 
 
-def test_collect_results_counts_branch_outputs(tmp_path, monkeypatch):
+def test_collect_results_records_branch_reports(tmp_path, monkeypatch):
     use_config(monkeypatch, tmp_path)
     outdir = tmp_path / "nf-results" / "FC" / "lane_1_settings_0"
-    (outdir / "FC").mkdir(parents=True)
-    (outdir / "FC" / "sample1_L001_R1_001.fastq.gz").write_bytes(b"z")
-    (outdir / "multiqc").mkdir()
-    (outdir / "multiqc" / "multiqc_report.html").write_text("<html></html>")
+    reports = outdir / "FC" / "Reports"
+    reports.mkdir(parents=True)
+    (reports / "Demultiplex_Stats.csv").write_text("Lane,SampleID\n1,sample1\n")
 
     ctx, recorded = make_ctx(tmp_path)
-    result = steps.collect_results.__wrapped__(ctx, scenario=SCENARIO)
+    scenario = dict(SCENARIO)
+    result = steps.collect_results.__wrapped__(ctx, scenario=scenario)
 
-    assert result.metrics["fastq_count"] == 1
-    assert result.metrics["multiqc_report_count"] == 1
-    assert any(ref.folder == "reports" for ref, _ in recorded)
+    assert result.metrics == {
+        "outdir": str(outdir),
+        "demultiplexing_metadata_files": ["Demultiplex_Stats"],
+    }
+    assert scenario["demultiplexing_metadata"] == {
+        "Demultiplex_Stats": [{"Lane": "1", "SampleID": "sample1"}]
+    }
+    assert [ref.folder for ref, _ in recorded] == ["reports"]
+
+
+def test_collect_results_missing_reports_fails_permanently(tmp_path, monkeypatch):
+    use_config(monkeypatch, tmp_path)
+    (tmp_path / "nf-results" / "FC" / "lane_1_settings_0" / "FC").mkdir(parents=True)
+    ctx, _ = make_ctx(tmp_path)
+    with pytest.raises(PermanentStepError, match="Reports directory missing"):
+        steps.collect_results.__wrapped__(ctx, scenario=SCENARIO)
 
 
 def test_collect_results_missing_outdir_fails_permanently(tmp_path, monkeypatch):
