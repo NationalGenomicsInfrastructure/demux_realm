@@ -166,9 +166,7 @@ class DemuxHandler(BaseHandler):
                     )
                 ]
 
-            fc_doc = await fc_db.find_one(
-                {"flowcell_id": {"$in": [canonical_fcid, f"A{canonical_fcid}"]}}
-            )
+            fc_doc = await fc_db.find_one({"flowcell_id": {"$eq": canonical_fcid}})
 
         else:
             # flowcell_status: _id is a UUID hash; flowcell_id is a separate field.
@@ -191,7 +189,7 @@ class DemuxHandler(BaseHandler):
                 ]
 
             demux_doc = await demux_db.find_one(
-                {"flowcell_id": {"$in": [canonical_fcid, f"A{canonical_fcid}"]}}
+                {"flowcell_id": {"$eq": canonical_fcid}}
             )
 
         logger.info(f"Planning demux for {canonical_fcid} triggered by {source_db}")

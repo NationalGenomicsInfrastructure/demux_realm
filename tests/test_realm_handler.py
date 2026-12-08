@@ -243,7 +243,7 @@ async def test_both_triggers_produce_the_same_executable_plan(handler):
     assert from_fc.preview["triggering_source"] == "flowcell_status"
     assert (demux_doc, fc_doc) == originals
 
-    selector = {"flowcell_id": {"$in": ["SC123", "ASC123"]}}
+    selector = {"flowcell_id": {"$eq": "SC123"}}
     demux_ctx.db_mocks["demux_sample_info_db"].get.assert_awaited_once_with(
         "uuid-dsi-1"
     )
