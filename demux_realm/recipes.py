@@ -259,6 +259,14 @@ def build_demux_plan(
                     deps=[f"{ns}__collect_results"],
                     inputs=dict(lane_inputs),
                 ),
+                StepSpec(
+                    step_id=f"{ns}__symlink_multiqc_report",
+                    name=f"Symlink MultiQC Report ({label})",
+                    fn_ref=f"{_PREFIX}.symlink_multiqc_report",
+                    params={"scenario": scenario},
+                    deps=[f"{ns}__execute_demux"],
+                    inputs=dict(lane_inputs),
+                ),
             ]
         # End of the settings level: every branch of this lane is planned.
 

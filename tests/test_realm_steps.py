@@ -24,6 +24,7 @@ from demux_realm.steps import (
     prune_stale_lanes,
     setup_common_demux_dir,
     symlink_fastqs,
+    symlink_multiqc_report,
     upload_results,
     upsert_x_flowcell_pre_demux,
     validate_runfolder,
@@ -41,6 +42,7 @@ _clean_lane = clean_lane.__wrapped__  # type: ignore[attr-defined]
 _aggregate_undetermined_stats = aggregate_undetermined_stats.__wrapped__  # type: ignore[attr-defined]
 _prune_stale_lanes = prune_stale_lanes.__wrapped__  # type: ignore[attr-defined]
 _symlink_fastqs = symlink_fastqs.__wrapped__  # type: ignore[attr-defined]
+_symlink_multiqc_report = symlink_multiqc_report.__wrapped__  # type: ignore[attr-defined]
 _generate_samplesheet = generate_samplesheet.__wrapped__  # type: ignore[attr-defined]
 _setup_common_demux_dir = setup_common_demux_dir.__wrapped__  # type: ignore[attr-defined]
 
@@ -781,6 +783,7 @@ def test_setup_common_demux_dir_creates_the_shared_runfolder_dirs(tmp_path):
     )
 
     assert (tmp_path / "Demultiplexing").is_dir()
+    assert (tmp_path / "Demultiplexing" / "MultiQC_reports").is_dir()
     assert (tmp_path / "Samplesheets").is_dir()
     assert result.metrics["samplesheets_dir"] == str(tmp_path / "Samplesheets")
 
@@ -939,6 +942,63 @@ def test_symlink_fastqs_keeps_a_current_link(earlier_run):
     _symlink_fastqs(earlier_run.ctx, scenario)
 
     assert os.readlink(link) == before
+
+
+def _multiqc_report(results: Path, branch: str) -> Path:
+    """Write the branch's MultiQC report where nf-core/demultiplex publishes it."""
+    report = results / _FCID / branch / "multiqc" / "multiqc_report.html"
+    report.parent.mkdir(parents=True)
+    report.write_text("<html></html>")
+    return report
+
+
+def _multiqc_link(demux_dir: Path, branch: str) -> Path:
+    return demux_dir / "MultiQC_reports" / f"{branch}_multiqc_report.html"
+
+
+def test_symlink_multiqc_report_links_the_report_by_branch(earlier_run):
+    report = _multiqc_report(earlier_run.results, "lane_1_settings_1")
+    scenario = _branch_scenario(earlier_run, "lane_1_settings_1")
+
+    result = _symlink_multiqc_report(earlier_run.ctx, scenario)
+
+    link = _multiqc_link(earlier_run.demux_dir, "lane_1_settings_1")
+    assert link.is_symlink()
+    assert link.resolve() == report.resolve()
+    assert result.metrics["link"] == str(link)
+
+
+def test_symlink_multiqc_report_links_nothing_without_a_report(earlier_run):
+    scenario = _branch_scenario(earlier_run, "lane_1_settings_0")
+
+    result = _symlink_multiqc_report(earlier_run.ctx, scenario)
+
+    assert not (earlier_run.demux_dir / "MultiQC_reports").exists()
+    assert result.metrics == {"multiqc_report": None, "link": None}
+
+
+def test_symlink_multiqc_report_requires_the_results_dir(earlier_run):
+    scenario = _branch_scenario(earlier_run, "lane_3_settings_0")
+
+    with pytest.raises(PermanentStepError, match="Results directory missing"):
+        _symlink_multiqc_report(earlier_run.ctx, scenario)
+
+
+def test_clean_lane_removes_the_lanes_multiqc_links_but_keeps_the_dir(earlier_run):
+    for branch in _BRANCHES:
+        _multiqc_report(earlier_run.results, branch)
+        _symlink_multiqc_report(earlier_run.ctx, _branch_scenario(earlier_run, branch))
+    multiqc_dir = earlier_run.demux_dir / "MultiQC_reports"
+
+    _clean_lane(earlier_run.ctx, {**earlier_run.scenario, "lane_id": "1"})
+    assert sorted(p.name for p in multiqc_dir.iterdir()) == [
+        "lane_2_settings_0_multiqc_report.html"
+    ]
+
+    _clean_lane(earlier_run.ctx, {**earlier_run.scenario, "lane_id": "2"})
+    # Emptied, but kept: setup_common_demux_dir created it for every branch.
+    assert multiqc_dir.is_dir()
+    assert not any(multiqc_dir.iterdir())
 
 
 @pytest.mark.parametrize(

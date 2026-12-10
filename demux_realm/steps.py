@@ -85,6 +85,11 @@ def _load_demux_metadata(reports_dir: Path) -> dict[str, list[dict[str, str]]]:
     return metadata
 
 
+#: Subdirectory of the runfolder's Demultiplexing directory that holds a link
+#: to each branch's MultiQC report (see symlink_multiqc_report).
+MULTIQC_REPORTS_DIRNAME = "MultiQC_reports"
+
+
 # Per-branch directory names under <base>/<FCID>, e.g. "lane_1_settings_0"
 # (see nextflow.branch_run_tag).
 _BRANCH_DIR_RE = re.compile(r"^lane_(?P<lane>[^_]+)_settings_[^_]+$")
@@ -210,8 +215,10 @@ def _remove_branch_symlinks(demux_dir: Path, outdirs: list[Path]) -> list[str]:
     """Remove the links under demux_dir that point into any of outdirs.
 
     Links are searched at any depth, since symlink_fastqs places sample FASTQs
-    in project/sample subdirectories. Dangling links count too: their target
-    may already be gone. Subdirectories left empty are removed as well.
+    in project/sample subdirectories and symlink_multiqc_report places reports
+    in MULTIQC_REPORTS_DIRNAME. Dangling links count too: their target may
+    already be gone. Subdirectories left empty are removed as well, except
+    MULTIQC_REPORTS_DIRNAME, which setup_common_demux_dir creates.
     """
     if not outdirs or not demux_dir.is_dir():
         return []
@@ -236,6 +243,7 @@ def _remove_branch_symlinks(demux_dir: Path, outdirs: list[Path]) -> list[str]:
                 emptied.add(directory)
         if (
             directory != demux_dir
+            and directory != demux_dir / MULTIQC_REPORTS_DIRNAME
             and directory in emptied
             and not any(directory.iterdir())
         ):
@@ -649,18 +657,22 @@ def validate_runfolder(ctx: StepContext, scenario: dict) -> StepResult:
 def setup_common_demux_dir(ctx: StepContext, scenario: dict) -> StepResult:
     """Create the runfolder directories shared by all branches.
 
-    These are Demultiplexing, where symlink_fastqs links the FASTQs, and
-    Samplesheets, where generate_samplesheet links each branch's sheet.
+    These are Demultiplexing, where symlink_fastqs links the FASTQs; its
+    MultiQC_reports subdirectory, where symlink_multiqc_report links each
+    branch's MultiQC report; and Samplesheets, where generate_samplesheet
+    links each branch's sheet.
     """
     hpc_path = Path(scenario["hpc_runfolder_path"])
     demux_dir = hpc_path / "Demultiplexing"
+    multiqc_dir = demux_dir / MULTIQC_REPORTS_DIRNAME
     samplesheets_dir = hpc_path / SAMPLESHEETS_DIRNAME
-    for directory in (demux_dir, samplesheets_dir):
+    for directory in (demux_dir, multiqc_dir, samplesheets_dir):
         directory.mkdir(exist_ok=True)
         logger.info("Created common directory %s.", directory)
     return StepResult(
         metrics={
             "demux_dir": str(demux_dir),
+            "multiqc_reports_dir": str(multiqc_dir),
             "samplesheets_dir": str(samplesheets_dir),
         }
     )
@@ -1179,6 +1191,37 @@ def symlink_fastqs(ctx: StepContext, scenario: dict) -> StepResult:
             "demux_dir": str(demux_dir),
         }
     )
+
+
+@step
+def symlink_multiqc_report(ctx: StepContext, scenario: dict) -> StepResult:
+    """Link the branch's MultiQC report into Demultiplexing/MultiQC_reports.
+
+    The link is named after the branch, e.g. lane_1_settings_0_multiqc_report.html,
+    and points at <outdir>/multiqc/multiqc_report.html. When the branch made
+    no report (e.g. multiqc is in the run's skip_tools), nothing is linked.
+    clean_lane removes the link along with the branch's other links when the
+    lane is re-demultiplexed (see _remove_branch_symlinks).
+    """
+    settings = load_realm_config().nextflow
+    lane_id = str(scenario["lane_id"])
+    settings_index = str(scenario["settings_index"])
+    tag = branch_run_tag(scenario["canonical_flowcell_id"], lane_id, settings_index)
+    outdir = branch_outdir(settings, tag)
+    if not outdir.is_dir():
+        raise PermanentStepError(
+            f"Results directory missing: {outdir}",
+            advice="Did the branch's execute_demux step succeed?",
+        )
+    report = outdir / "multiqc" / "multiqc_report.html"
+    if not report.is_file():
+        logger.warning("No MultiQC report at %s; nothing to link.", report)
+        return StepResult(metrics={"multiqc_report": None, "link": None})
+    demux_dir = Path(scenario["hpc_runfolder_path"]) / "Demultiplexing"
+    link_name = f"lane_{lane_id}_settings_{settings_index}_multiqc_report.html"
+    link = demux_dir / MULTIQC_REPORTS_DIRNAME / link_name
+    _link(link, report)
+    return StepResult(metrics={"multiqc_report": str(report), "link": str(link)})
 
 
 @step

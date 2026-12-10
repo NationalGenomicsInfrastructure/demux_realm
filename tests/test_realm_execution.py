@@ -64,6 +64,7 @@ LANE_1 = [
         "collect_results",
         "symlink_fastqs",
         "upload_results",
+        "symlink_multiqc_report",
     )
 ]
 LANE_2 = [step_id.replace("lane_1_", "lane_2_") for step_id in LANE_1]
@@ -78,13 +79,14 @@ AGGREGATES = AGGREGATES_1 + AGGREGATES_2
 
 def failed_branch(ids: list[str]) -> dict:
     """Outcomes of a branch whose execute_demux failed."""
-    generate, execute, collect, symlink, upload = ids
+    generate, execute, collect, symlink, upload, multiqc = ids
     return {
         generate: SUCCEEDED,
         execute: FAILED,
         collect: BLOCKED,
         symlink: BLOCKED,
         upload: BLOCKED,
+        multiqc: BLOCKED,
     }
 
 
@@ -255,6 +257,7 @@ def no_external_side_effects(monkeypatch):
     for name in (
         "collect_results",
         "symlink_fastqs",
+        "symlink_multiqc_report",
         "aggregate_illumina_stats",
         "aggregate_undetermined_stats",
     ):

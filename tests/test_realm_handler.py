@@ -37,6 +37,7 @@ BRANCH_STAGES = (
     "collect_results",
     "symlink_fastqs",
     "upload_results",
+    "symlink_multiqc_report",
 )
 SHARED_STEPS = [VALIDATE_RUNFOLDER, SETUP_COMMON_DEMUX_DIR, UPSERT_X_FLOWCELL]
 
@@ -62,13 +63,14 @@ def branch_step_ids(plan: Plan) -> list[str]:
 
 def branch_deps(ids: list[str], first: list[str]) -> dict[str, list[str]]:
     """Return the expected deps of one branch's steps, given its first step's."""
-    generate, execute, collect, symlink, upload = ids
+    generate, execute, collect, symlink, upload, multiqc = ids
     return {
         generate: first,
         execute: [generate],
         collect: [execute],
         symlink: [execute],
         upload: [collect],
+        multiqc: [execute],
     }
 
 
@@ -160,7 +162,7 @@ async def test_single_lane_yields_one_plan(handler):
         UPSERT_X_FLOWCELL: [VALIDATE_RUNFOLDER],
         clean_lane_id("1"): [VALIDATE_RUNFOLDER, SETUP_COMMON_DEMUX_DIR],
         **branch_deps(lane_1, [clean_lane_id("1")]),
-        **dict.fromkeys(lane_aggregate_ids("1"), [lane_1[-1]]),
+        **dict.fromkeys(lane_aggregate_ids("1"), [lane_1[4]]),
         PRUNE_STALE_LANES: [VALIDATE_RUNFOLDER],
     }
     scenario = step_dicts(plan)[lane_1[0]]["params"]["scenario"]
