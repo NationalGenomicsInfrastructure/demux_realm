@@ -46,7 +46,7 @@ from yggdrasil.flow.model import StepResult
 from yggdrasil.flow.outcomes import ExecutionOutcome, StepOutcome, TerminationReason
 from yggdrasil.flow.step import step
 from yggdrasil.storage import build_internal_storage
-from yggdrasil.storage.plan_eligibility import is_plan_eligible
+from yggdrasil.contract.read import is_eligible
 from yggdrasil.storage.sqlite import SQLiteInternalStore
 
 SUCCEEDED = StepOutcome.SUCCEEDED
@@ -674,7 +674,7 @@ async def test_finished_failed_continuation_needs_a_new_run_request(ws, monkeypa
     assert doc["status"] == "approved"
     assert doc["executed_run_token"] == doc["run_token"] == 0
     assert doc["last_finalized_execution"]["outcome"] == "failed"
-    assert not is_plan_eligible(doc)
+    assert not is_eligible(doc)
     again = await coordinator.execute(doc_id, DAEMON_CLAIM)
     assert again.status is ExecutionStatus.NOT_ELIGIBLE
 

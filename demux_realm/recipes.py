@@ -202,7 +202,8 @@ def build_demux_plan(
                 "demux_sample_info_doc": {"metadata": metadata},
             }
 
-            samplesheet_path = artifact_base / ns / "SampleSheet.csv"
+            # str, not Path: params must survive the JSON round trip to CouchDB.
+            samplesheet_path = str(artifact_base / ns / "SampleSheet.csv")
             run_options = branch_run_options[(branch.lane_id, branch.settings_index)]
             # Relative outputs resolve inside each producer's own work directory.
             steps += [
@@ -213,7 +214,7 @@ def build_demux_plan(
                     params={"scenario": scenario, "samplesheet": samplesheet_path},
                     deps=[clean_lane],
                     inputs=dict(lane_inputs),
-                    outputs={"samplesheet": str(samplesheet_path)},
+                    outputs={"samplesheet": samplesheet_path},
                 ),
                 StepSpec(
                     step_id=f"{ns}__execute_demux",
@@ -228,7 +229,7 @@ def build_demux_plan(
                         "samplesheet": samplesheet_path,
                     },
                     deps=[f"{ns}__generate_samplesheet"],
-                    inputs={**lane_inputs, "samplesheet": str(samplesheet_path)},
+                    inputs={**lane_inputs, "samplesheet": samplesheet_path},
                 ),
                 StepSpec(
                     step_id=f"{ns}__collect_results",

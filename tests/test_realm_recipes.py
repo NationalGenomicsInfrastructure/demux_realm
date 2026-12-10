@@ -160,10 +160,10 @@ def test_each_branch_is_a_chain_of_namespaced_steps():
     execute = steps[1].params["scenario"]
     assert execute == {
         **scenario,
-        "samplesheet_path": Path(sheet),
+        "samplesheet_path": sheet,
         "nextflow": {"skip_tools": ["samshee"]},
     }
-    assert steps[0].params == {"scenario": scenario, "samplesheet": Path(sheet)}
+    assert steps[0].params == {"scenario": scenario, "samplesheet": sheet}
     assert steps[3].params == {"scenario": {**scenario, "lane_settings_count": 1}}
     assert all(
         s.params == {"scenario": scenario}
