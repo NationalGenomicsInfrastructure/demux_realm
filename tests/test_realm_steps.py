@@ -425,7 +425,7 @@ def test_collect_results_and_upload_results_update_x_flowcells(tmp_path, monkeyp
     assert report["Demultiplex_Stats"][0]["Sample"] == "P12345_1001"
     assert report["Quality_Metrics"][0]["Mean_Q30"] == "92.1"
     assert report["Top_Unknown_Barcodes"][0]["Barcode"] == "ACGT"
-    assert upload_result.metrics["upload_status"] == "simulated_success"
+    assert upload_result.metrics["upload_status"] == "success"
     assert upload_result.metrics["report_entry"] == "lane_1/settings_0"
 
 

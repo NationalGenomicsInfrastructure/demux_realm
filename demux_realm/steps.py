@@ -1276,7 +1276,7 @@ def upload_results(ctx: StepContext, scenario: dict) -> StepResult:
     )
     return StepResult(
         metrics={
-            "upload_status": "simulated_success",
+            "upload_status": "success",
             "x_flowcell_name": name,
             "report_entry": branch_entry,
             "demultiplexing_metadata_files": list(metadata),

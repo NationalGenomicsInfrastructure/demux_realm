@@ -253,7 +253,7 @@ def build_demux_plan(
                 ),
                 StepSpec(
                     step_id=f"{ns}__upload_results",
-                    name=f"Upload/Simulate Upload Results ({label})",
+                    name=f"Upload Results ({label})",
                     fn_ref=f"{_PREFIX}.upload_results",
                     params={"scenario": scenario},
                     deps=[f"{ns}__collect_results"],

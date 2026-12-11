@@ -266,7 +266,7 @@ source are recorded in the draft's preview only, so they never invalidate reuse.
 | `generate_samplesheet` | Validates the entry again, writes `SampleSheet.csv` and links it as `Samplesheets/<FCID>_lane_<n>_settings_<i>_SampleSheet.csv` in the runfolder |
 | `execute_demux` | Runs one `nf-core/demultiplex` Nextflow instance per branch on the sheet its `generate_samplesheet` step wrote |
 | `symlink_multiqc_report` | Links the branch's `multiqc/multiqc_report.html` as `Demultiplexing/MultiQC_reports/lane_<n>_settings_<i>_multiqc_report.html`; links nothing when the branch made no report |
-| `collect_results`, `upload_results` | `collect_results` counts the branch's FASTQ and MultiQC outputs; `upload_results` is a simulation that only logs |
+| `collect_results`, `upload_results` | `collect_results` counts the branch's FASTQ and MultiQC outputs; `upload_results` uploads stats to x_flowcells |
 
 `execute_demux` finds its samplesheet through the scenario's `samplesheet_path`
 (workdir-relative to the sibling `generate_samplesheet` step, also declared in
