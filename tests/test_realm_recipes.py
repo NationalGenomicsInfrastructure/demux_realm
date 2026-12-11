@@ -132,10 +132,16 @@ def test_each_branch_is_a_chain_of_namespaced_steps():
             "demux_realm.steps.upload_results",
             ["lane_3_settings_1__collect_results"],
         ),
+        (
+            "lane_3_settings_1__symlink_multiqc_report",
+            "demux_realm.steps.symlink_multiqc_report",
+            ["lane_3_settings_1__execute_demux"],
+        ),
     ]
     sheet = "/work/artifacts/lane_3_settings_1/SampleSheet.csv"
     assert [s.outputs for s in steps] == [
         {"samplesheet": sheet},
+        {},
         {},
         {},
         {},
@@ -150,6 +156,7 @@ def test_each_branch_is_a_chain_of_namespaced_steps():
     assert [s.inputs for s in steps] == [
         {"lane_cleanup": token},
         {"lane_cleanup": token, "samplesheet": sheet},
+        {"lane_cleanup": token},
         {"lane_cleanup": token},
         {"lane_cleanup": token},
         {"lane_cleanup": token},
