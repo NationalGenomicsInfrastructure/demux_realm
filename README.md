@@ -119,13 +119,14 @@ The result must be absolute; a relative path would depend on the executing
 process's working directory, so the proposal is rejected instead.
 
 For a ready flowcell with `L` lanes and `N` valid lane/settings combinations
-the handler returns one plan, run automatically, with `4 + 3L + 5N` steps:
+the handler returns one plan, run automatically, with `4 + 3L + 6N` steps:
 
 - 4 flowcell steps: `validate_runfolder`, `setup_common_demux_dir`,
   `upsert_x_flowcell_pre_demux` and `prune_stale_lanes`;
 - 3 steps per lane: `clean_lane` and the two aggregate steps;
-- 5 steps per lane/settings branch: `generate_samplesheet`,
-  `execute_demux`, `collect_results`, `symlink_fastqs` and `upload_results`.
+- 6 steps per lane/settings branch: `generate_samplesheet`,
+  `execute_demux`, `collect_results`, `symlink_fastqs`, `upload_results` and
+  `symlink_multiqc_report`.
 
 That counts the steps in the plan, not the steps that run: on a later run,
 steps whose fingerprint is unchanged (for example every step of an unchanged
@@ -145,6 +146,7 @@ validate_runfolder
 │   │   ├── lane_1_settings_0__generate_samplesheet
 │   │   │   └── lane_1_settings_0__execute_demux
 │   │   │       ├── lane_1_settings_0__symlink_fastqs
+│   │   │       ├── lane_1_settings_0__symlink_multiqc_report
 │   │   │       └── lane_1_settings_0__collect_results
 │   │   │           └── lane_1_settings_0__upload_results
 │   │   └── lane_1_settings_1__generate_samplesheet
@@ -167,7 +169,8 @@ samplesheet entries, their Nextflow options and the `demux_sample_info`
 metadata, so changing any of the lane's samplesheets re-runs it. It removes,
 for every settings index of the lane (including ones no longer planned), the
 Nextflow results and work directories, the links into the results in the
-runfolder's `Demultiplexing` directory and the lane's samplesheet links in the
+runfolder's `Demultiplexing` directory (FASTQ links and the
+`MultiQC_reports` links) and the lane's samplesheet links in the
 runfolder's `Samplesheets` directory. Removing the work directories means
 `-resume` cannot reuse any earlier task, so the lane is demultiplexed from
 scratch. Each run then writes a new random token to
@@ -258,11 +261,12 @@ source are recorded in the draft's preview only, so they never invalidate reuse.
 | Step | What it does now |
 |---|---|
 | `validate_runfolder` | Validates that the run folder exists on the HPC |
-| `setup_common_demux_dir` | Creates the runfolder's `Demultiplexing` and `Samplesheets` directories |
+| `setup_common_demux_dir` | Creates the runfolder's `Demultiplexing`, `Demultiplexing/MultiQC_reports` and `Samplesheets` directories |
 | `upsert_x_flowcell_pre_demux` | Reads `RunInfo.xml` and `RunParameters.xml`, then writes the `x_flowcells` document through DataAccess |
 | `generate_samplesheet` | Validates the entry again, writes `SampleSheet.csv` and links it as `Samplesheets/<FCID>_lane_<n>_settings_<i>_SampleSheet.csv` in the runfolder |
 | `execute_demux` | Runs one `nf-core/demultiplex` Nextflow instance per branch on the sheet its `generate_samplesheet` step wrote |
-| `collect_results`, `upload_results` | `collect_results` counts the branch's FASTQ and MultiQC outputs; `upload_results` is a simulation that only logs |
+| `symlink_multiqc_report` | Links the branch's `multiqc/multiqc_report.html` as `Demultiplexing/MultiQC_reports/lane_<n>_settings_<i>_multiqc_report.html`; links nothing when the branch made no report |
+| `collect_results`, `upload_results` | `collect_results` counts the branch's FASTQ and MultiQC outputs; `upload_results` uploads stats to x_flowcells |
 
 `execute_demux` finds its samplesheet through the scenario's `samplesheet_path`
 (workdir-relative to the sibling `generate_samplesheet` step, also declared in
