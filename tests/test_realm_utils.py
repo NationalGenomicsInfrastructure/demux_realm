@@ -671,6 +671,15 @@ def test_validate_lane_payload_rejects_unreadable_row_lane():
         validate_lane_payload(lane_entry(1, row_lane="L1"), expected_lane="1")
 
 
+def test_validate_lane_payload_rejects_field_missing_from_first_row():
+    # bcl-convert rejects an empty BarcodeMismatchesIndex1 cell on an indexed
+    # row, so a value on a later row only must fail here.
+    payload = lane_entry(1, samples=["S1", "S2"])
+    payload["BCLConvert_Data"][1]["BarcodeMismatchesIndex1"] = 0
+    with pytest.raises(ValueError, match="'BarcodeMismatchesIndex1' is present"):
+        validate_lane_payload(payload)
+
+
 def test_group_single_entry_without_settings_defaults_to_zero():
     entry = lane_entry(1)
     branches, issues = group_samplesheet_branches([entry])
@@ -770,3 +779,12 @@ def test_render_disables_index_reads_setting_for_unindexed_samples(index):
     text = render_bcl_convert_samplesheet(entry)
     assert "CreateFastqForIndexReads,False\n" in text
     assert "CreateFastqForIndexReads,1" not in text
+
+
+def test_render_takes_columns_from_all_rows():
+    entry = lane_entry("1", samples=["S1", "S2"])
+    entry["BCLConvert_Data"][1]["BarcodeMismatchesIndex1"] = 0
+    text = render_bcl_convert_samplesheet(entry)
+    data = text.split("[BCLConvert_Data]\n")[1].splitlines()
+    assert data[0] == "Lane,Sample_ID,Sample_Name,index,Sample_Project,BarcodeMismatchesIndex1"
+    assert data[2] == "1,S2,S2,ACGTACGT,P001,0"

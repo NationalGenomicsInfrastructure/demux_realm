@@ -51,9 +51,6 @@ _BCL_DATA_REQUIRED_ROW_FIELDS: tuple[str, ...] = (
     "Sample_Project",
 )
 
-# Optional fields whose presence is checked for consistency across rows.
-_BCL_DATA_CONSISTENCY_CHECKED_FIELDS: tuple[str, ...] = ("index2", "OverrideCycles")
-
 
 def _normalize_index(value: object, *, label: str) -> str:
     """Return the decimal string of a non-negative integer identifier.
@@ -233,8 +230,8 @@ def validate_lane_payload(
       are mappings.
     - BCLConvert_Data is a non-empty list of dicts.
     - Every row contains the required row fields.
-    - Optional fields (index2, OverrideCycles) are consistent: present in all
-      rows or absent from all rows.
+    - Optional fields (index2, OverrideCycles, BarcodeMismatchesIndex1, ...)
+      are consistent: present in all rows or absent from all rows.
     - When expected_lane is given, every row's Lane normalizes to it.
 
     Raises:
@@ -279,13 +276,24 @@ def validate_lane_payload(
                 )
 
     # Consistency check: optional fields must be uniformly present or absent.
-    for field in _BCL_DATA_CONSISTENCY_CHECKED_FIELDS:
+    # bcl-convert rejects an empty BarcodeMismatchesIndex1/2 cell on a row
+    # with an index, so a missing value cannot be rendered as a blank.
+    for field in _bcl_data_columns(data):
         presence = [field in row for row in data]
-        if any(presence) and not all(presence):
+        if not all(presence):
             raise ValueError(
                 f"BCLConvert_Data rows are inconsistent: '{field}' is present "
                 f"in some rows but not all."
             )
+
+
+def _bcl_data_columns(data_rows: list[dict]) -> list[str]:
+    """Return the [BCLConvert_Data] columns: every field found in the rows,
+    in the order first seen, so the file matches genstat's preview."""
+    columns: list[str] = []
+    for row in data_rows:
+        columns.extend(k for k in row if k not in columns)
+    return columns
 
 
 def render_bcl_convert_samplesheet(lane_payload: dict) -> str:
@@ -296,9 +304,8 @@ def render_bcl_convert_samplesheet(lane_payload: dict) -> str:
       [BCLConvert_Settings] — key/value pairs (source field: BCLConvert_Settings)
       [BCLConvert_Data] — CSV table
 
-    Column order in [BCLConvert_Data]: required fields first (in canonical
-    order), then any extra fields found in the rows, in their natural dict
-    iteration order from the first row.
+    Column order in [BCLConvert_Data]: the fields of the rows, in the order
+    first seen. The rows are printed as genstat supplies them.
 
     Args:
         lane_payload: A validated lane payload dict.  Call validate_lane_payload
@@ -339,10 +346,9 @@ def render_bcl_convert_samplesheet(lane_payload: dict) -> str:
     _write_kv_section("BCLConvert_Settings", settings)
     buf.write("\n")
 
-    # Build column order: required columns first, then extra columns in
-    # first-row dict order (stable across Python 3.7+).
-    extra_cols = [k for k in data_rows[0] if k not in _BCL_DATA_REQUIRED_ROW_FIELDS]
-    columns = list(_BCL_DATA_REQUIRED_ROW_FIELDS) + extra_cols
+    # Columns from all rows, not just the first: a field set on a later row
+    # only (e.g. an edited BarcodeMismatchesIndex1) must not be dropped.
+    columns = _bcl_data_columns(data_rows)
 
     buf.write("[BCLConvert_Data]\n")
     buf.write(",".join(columns) + "\n")
